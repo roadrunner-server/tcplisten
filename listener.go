@@ -17,6 +17,44 @@ func CreateListener(address string) (net.Listener, error) {
 	return CreateListenerWithOptions(address, nil)
 }
 
+const (
+	tcpNetwork  = "tcp"
+	unixNetwork = "unix"
+)
+
+// CreateListeners creates TCP or UNIX listeners for each address and closes prior listeners on error.
+func CreateListeners(addresses []string) ([]net.Listener, error) {
+	return CreateListenersWithOptions(addresses, nil)
+}
+
+// CreateListenersWithOptions validates all addresses and options, binds every listener, and rolls back on error.
+// UnixSocketOptions apply only to unix:// entries when mixed with TCP addresses.
+func CreateListenersWithOptions(addresses []string, options *UnixSocketOptions) ([]net.Listener, error) {
+	if err := ValidateAddresses(addresses); err != nil {
+		return nil, err
+	}
+	if err := options.ValidateAddresses(addresses); err != nil {
+		return nil, err
+	}
+
+	listeners := make([]net.Listener, 0, len(addresses))
+	for _, address := range addresses {
+		var addrOpts *UnixSocketOptions
+		if strings.HasPrefix(address, "unix://") {
+			addrOpts = options
+		}
+		listener, err := CreateListenerWithOptions(address, addrOpts)
+		if err != nil {
+			for _, prev := range listeners {
+				_ = prev.Close()
+			}
+			return nil, err
+		}
+		listeners = append(listeners, listener)
+	}
+	return listeners, nil
+}
+
 // CreateListenerWithOptions creates a listener with optional UNIX socket attributes.
 // It validates the options before it changes the filesystem.
 // It closes the listener if an attribute change fails.
@@ -36,9 +74,9 @@ func CreateListenerWithOptions(address string, options *UnixSocketOptions) (net.
 		return nil, fmt.Errorf("wrong number of parsed protocol parts, address: %s", address)
 	}
 	switch network {
-	case "tcp":
+	case tcpNetwork:
 		return createTCPListener(path)
-	case "unix":
+	case unixNetwork:
 		return createUnixListener(path, options, mode)
 	default:
 		return nil, fmt.Errorf("invalid protocol ([tcp://]:6001, unix://file.sock), address: %s", address)
