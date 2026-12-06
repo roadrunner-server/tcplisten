@@ -30,16 +30,51 @@ func (o *UnixSocketOptions) Validate(address string) error {
 	return err
 }
 
+// ValidateAddresses checks the options against one or more listen addresses without filesystem access.
+// A nil receiver is valid for every address list.
+// Non-nil options allow mixed TCP and UNIX lists when at least one filesystem unix:// address is present.
+func (o *UnixSocketOptions) ValidateAddresses(addresses []string) error {
+	if o == nil {
+		return nil
+	}
+	if _, err := o.validateOptions(); err != nil {
+		return err
+	}
+
+	unixCount := 0
+	for _, address := range addresses {
+		network, _, prefixed := strings.Cut(address, "://")
+		if !prefixed || network != unixNetwork {
+			continue
+		}
+		if err := validateFilesystemUnixAddress(address); err != nil {
+			return err
+		}
+		unixCount++
+	}
+	if unixCount == 0 {
+		return errors.New("unix socket options require at least one filesystem unix:// address")
+	}
+	return nil
+}
+
 func (o *UnixSocketOptions) validate(address string) (os.FileMode, error) {
 	if o == nil {
 		return 0, nil
 	}
+	mode, err := o.validateOptions()
+	if err != nil {
+		return 0, err
+	}
+	if err := validateFilesystemUnixAddress(address); err != nil {
+		return 0, err
+	}
+	return mode, nil
+}
+
+func (o *UnixSocketOptions) validateOptions() (os.FileMode, error) {
 	if runtime.GOOS == "windows" {
 		return 0, errors.New("unix socket attributes are not supported on Windows")
-	}
-	network, path, prefixed := strings.Cut(address, "://")
-	if !prefixed || network != "unix" || path == "" || strings.Contains(path, "://") || strings.ContainsRune(path, 0) || isAbstractSocket(path) {
-		return 0, fmt.Errorf("unix socket options require a filesystem unix:// address: %q", address)
 	}
 
 	var mode os.FileMode
@@ -57,6 +92,14 @@ func (o *UnixSocketOptions) validate(address string) (os.FileMode, error) {
 		return 0, fmt.Errorf("invalid unix socket gid %d: must be between 0 and 4294967294", *o.GID)
 	}
 	return mode, nil
+}
+
+func validateFilesystemUnixAddress(address string) error {
+	network, path, prefixed := strings.Cut(address, "://")
+	if !prefixed || network != unixNetwork || path == "" || strings.Contains(path, "://") || strings.ContainsRune(path, 0) || isAbstractSocket(path) {
+		return fmt.Errorf("unix socket options require a filesystem unix:// address: %q", address)
+	}
+	return nil
 }
 
 func (o *UnixSocketOptions) apply(path string, mode os.FileMode) error {
