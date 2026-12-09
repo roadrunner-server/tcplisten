@@ -2,10 +2,10 @@ module github.com/roadrunner-server/tcplisten/tests
 
 go 1.27
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
-	github.com/roadrunner-server/tcplisten v1.6.1
+	github.com/roadrunner-server/tcplisten v1.7.0
 	github.com/stretchr/testify v1.12.1
 )
 
